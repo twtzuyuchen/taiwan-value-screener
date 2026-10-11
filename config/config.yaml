@@ -1,0 +1,62 @@
+# ============================================================
+# 台股低估值篩選器 — 設定檔
+# FinMind token 不要寫在這裡：到 repo 的 Settings → Secrets and variables → Actions
+# 新增名為 FINMIND_TOKEN 的 secret 即可（本機執行時可 export FINMIND_TOKEN=xxx）。
+# 沒有 token 也能跑，只是 FinMind 額度較低，階段二可能提早用盡。
+# ============================================================
+
+finmind:
+  token: ""   # 建議留空，改用環境變數 FINMIND_TOKEN
+  # 階段二自身歷史本益比位階用的回溯天數（日曆天，預設約3年）
+  valuation_lookback_days: 1095
+  # 階段二 ROCE 用的財報回溯天數（預設約6年 = 5年 + 1年緩衝）
+  roce_lookback_days: 2200
+
+# 自選股（可留空 []）：不論有沒有通過篩選，頁面都會列出它們的估值數字與沒通過的原因，並一律做深入檢核。
+# 只需要代號與名稱。
+watchlist:
+  - {stock_id: "1303", name: "南亞"}
+  - {stock_id: "3019", name: "亞光"}
+  - {stock_id: "8039", name: "台虹"}
+  - {stock_id: "8150", name: "南茂"}
+  - {stock_id: "3717", name: "聯嘉投控"}
+  - {stock_id: "2301", name: "光寶科"}
+  - {stock_id: "4958", name: "臻鼎-ky"}
+  - {stock_id: "1527", name: "鑽全"}
+  - {stock_id: "6533", name: "晶心科"}
+  - {stock_id: "5351", name: "鈺創"}
+  - {stock_id: "3037", name: "欣興"}
+  - {stock_id: "4571", name: "鈞興-ky"}
+  - {stock_id: "5464", name: "霖宏"}
+  - {stock_id: "6442", name: "光聖"}
+  - {stock_id: "2327", name: "國巨"}
+  - {stock_id: "6285", name: "啟碁"}
+  - {stock_id: "3081", name: "聯亞"}
+  - {stock_id: "2376", name: "技嘉"}
+
+screener:
+  # 頁首「回總覽頁」連結：填你的儀表板網址（例如 https://twtzuyuchen.github.io/taiwan-stock-dashboard/），留空則不顯示
+  back_link_url: ""
+  # --- 流動性與規模 ---
+  min_trade_value_ntd: 10000000        # 最近一個交易日成交值下限（單日值，僅作流動性粗篩）
+  min_market_cap_ntd: 3000000000       # 市值下限（30億）；缺發行股數資料時自動略過
+  # --- 品質 ---
+  min_revenue_yoy_pct: 0               # 最新月營收年增率下限（0＝不衰退；想更嚴格可設 5、10）
+  # --- 估值：三個「便宜訊號」，至少 min_cheap_signals 個成立才進入候選 ---
+  max_pe: 15
+  max_pb: 1.5
+  min_dividend_yield_pct: 4
+  min_cheap_signals: 2
+  # 估值分數權重（本益比／股價淨值比／殖利率在「同產業」內的便宜百分位加權平均）
+  weights: {pe: 0.4, pb: 0.3, yield: 0.3}
+  industry_min_peers: 8                # 同產業少於這麼多檔時，改與全市場比較
+  max_candidates: 100                  # 頁面與 CSV 列出的候選上限
+  # --- 階段二：深入檢核（FinMind；自選股的資料多半已被每日儀表板抓過，直接讀快取，不額外耗額度）---
+  deep_dive:
+    enabled: true
+    top_n: 30                          # 只對初篩分數前 N 名深入檢核（自選股一律檢核）
+    own_history_max_percentile: 30     # 本益比在自身近3年歷史位階 ≤ 30% 才算「相對自己便宜」
+    fallback_hurdle_roce_pct: 8        # 算不出隱含借款利率時，ROCE 的保底門檻（%）
+  # 官方改版、網址失效時，可在這裡覆蓋資料網址（key 見 value_screener.py 的 DEFAULT_ENDPOINTS）
+  # endpoints:
+  #   valuation_twse: "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"

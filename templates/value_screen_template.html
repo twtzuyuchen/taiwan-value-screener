@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>台股低估值篩選器</title>
+<style>
+  :root {
+    --surface-1:#fcfcfb; --page-plane:#f9f9f7; --text-primary:#0b0b0b; --text-secondary:#52514e;
+    --text-muted:#898781; --gridline:#e1e0d9; --border:rgba(11,11,11,0.10);
+    --good:#0ca30c; --good-bg:#e4f6e4; --warning:#fab219; --warning-bg:#fff4de;
+    --critical:#d03b3b; --critical-bg:#fbe6e6; --blue:#2a78d6; --blue-bg:#eaf2fc;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 20px 60px; background:var(--page-plane); color:var(--text-primary);
+         font-family: system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .card { background:var(--surface-1); border:1px solid var(--border); border-radius:12px; padding:24px 28px; margin-bottom:20px; }
+  .eyebrow { font-size:13px; color:var(--text-secondary); margin-bottom:6px; }
+  .title-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .title-row h1 { font-size:26px; margin:0; }
+  .back-link { font-size:13px; color:var(--blue); text-decoration:none; }
+  .meta { margin-top:12px; font-size:14px; color:var(--text-secondary); line-height:1.9; }
+  h2 { font-size:17px; margin:0 0 16px; }
+  h3 { font-size:14px; margin:18px 0 8px; }
+  .pill { font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; display:inline-block; }
+  .pill.green { background:var(--good-bg); color:var(--good); }
+  .pill.yellow { background:var(--warning-bg); color:#8a5a00; }
+  .pill.red { background:var(--critical-bg); color:var(--critical); }
+  .pill.blue { background:var(--blue-bg); color:var(--blue); }
+  .pill.gray { background:var(--gridline); color:var(--text-secondary); }
+  .footnote { font-size:12.5px; color:var(--text-muted); line-height:1.8; margin-top:8px; }
+  .disclaimer-banner, .demo-banner { background:var(--warning-bg); color:#8a5a00; border:1px solid var(--warning);
+        border-radius:10px; padding:12px 16px; font-size:13px; margin-bottom:20px; line-height:1.7; }
+  .unavailable { padding:14px 18px; border-radius:10px; background:var(--warning-bg); color:#8a5a00; font-size:13.5px; margin-bottom:12px; line-height:1.7; }
+
+  .funnel { display:flex; flex-direction:column; gap:8px; }
+  .funnel-step { display:grid; grid-template-columns: 1fr 90px; gap:12px; align-items:center; }
+  .funnel-bar { background:var(--blue-bg); border-radius:8px; padding:8px 12px; font-size:13.5px; position:relative; overflow:hidden; }
+  .funnel-bar .fill { position:absolute; left:0; top:0; bottom:0; background:rgba(42,120,214,.18); }
+  .funnel-bar span { position:relative; }
+  .funnel-bar small { display:block; color:var(--text-muted); font-size:12px; position:relative; }
+  .funnel-n { font-weight:700; font-size:18px; text-align:right; }
+
+  .toolbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; font-size:13px; color:var(--text-secondary); }
+  .toolbar input[type=search] { padding:6px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px; min-width:200px; background:#fff; }
+  .toolbar a { color:var(--blue); text-decoration:none; }
+  .table-scroll { overflow-x:auto; }
+  table.st { width:100%; border-collapse:collapse; font-size:12.5px; min-width:900px; }
+  table.st th { text-align:right; padding:8px 5px; border-bottom:2px solid var(--gridline); color:var(--text-secondary);
+                font-weight:600; white-space:nowrap; cursor:pointer; user-select:none; position:sticky; top:0; background:var(--surface-1); }
+  table.st th.l, table.st td.l { text-align:left; }
+  table.st th.sorted-asc::after { content:" ▲"; font-size:10px; }
+  table.st th.sorted-desc::after { content:" ▼"; font-size:10px; }
+  table.st td { padding:8px 5px; border-bottom:1px solid var(--gridline); text-align:right; vertical-align:top; white-space:nowrap; }
+  table.st td.l { white-space:normal; }
+  table.st td.stock { white-space:nowrap; }
+  table.st td .footnote { white-space:normal; max-width:150px; margin-left:auto; line-height:1.5; }
+  table.st td.l .footnote { margin-left:0; }
+  table.st td.chk .footnote { max-width:none; white-space:nowrap; }
+  table.st tr.watch td:first-child { box-shadow: inset 3px 0 0 var(--blue); }
+  .ok { color:var(--good); font-weight:700; } .no { color:var(--critical); font-weight:700; } .na { color:var(--text-muted); }
+  .chk { font-size:12px; white-space:nowrap; }
+  .flags { font-size:12px; color:#8a5a00; line-height:1.55; margin-top:4px; white-space:normal; width:230px; }
+  .flags div::before { content:"⚠ "; }
+  .fail { font-size:12px; color:var(--critical); white-space:normal; }
+  .score-bar { display:inline-block; width:46px; height:6px; background:var(--gridline); border-radius:3px; vertical-align:middle; margin-left:6px; }
+  .score-bar i { display:block; height:100%; background:var(--blue); border-radius:3px; }
+  details { margin-top:8px; font-size:13px; }
+  details summary { cursor:pointer; color:var(--text-secondary); }
+  .diag-table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
+  .diag-table td, .diag-table th { padding:6px 8px; border-bottom:1px solid var(--gridline); text-align:left; vertical-align:top; }
+  code { background:var(--gridline); padding:1px 5px; border-radius:4px; font-size:12px; word-break:break-all; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  {% if is_demo %}
+  <div class="demo-banner">⚠ 這是示範資料（合成的假股票與假數字，非真實行情），僅用於展示頁面版型與計算邏輯。接上網路環境執行後，會顯示證交所／櫃買中心的真實資料。</div>
+  {% endif %}
+
+  <div class="card">
+    <div class="eyebrow">台股低估值篩選器</div>
+    <div class="title-row"><h1>低估值篩選</h1></div>
+    <div class="meta">
+      產出時間：{{ generated_at }}{% if data_date %}｜估值資料日期：{{ data_date }}{% endif %}｜全市場普通股 {{ universe_size }} 檔
+      {% if back_link %}｜<a class="back-link" href="{{ back_link }}">← 回總覽頁</a>{% endif %}
+      {% if csv_name %}｜<a class="back-link" href="{{ csv_name }}">下載 CSV</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="disclaimer-banner">
+    ⚠ 這是規則式的「縮小研究範圍」工具，列出的是「在公開估值指標上相對便宜」的股票，不是買進建議，也不是目標價。
+    便宜有時是有原因的（景氣高峰的低本益比、獲利即將衰退、一次性配息推高殖利率…），請看每檔的「風險旗標」與「深入檢核」，
+    並自行查證財報與產業狀況後再做決定。資料來自證交所／櫃買中心公開資料與 FinMind，可能有延遲或錯漏。
+  </div>
+
+  {% set d = diagnostics %}
+  {% set bad = d | selectattr("missing_required") | list %}
+  {% set empty = d | selectattr("rows", "equalto", 0) | list %}
+  {% if empty or bad or skipped_filters %}
+  <div class="unavailable">
+    <b>資料／條件提醒：</b>
+    {% if empty %}<br>• 以下資料集取得 0 筆（網路、網址或官方改版）：{% for x in empty %}<code>{{ x.dataset }}</code> {% endfor %}{% endif %}
+    {% if bad %}<br>• 以下資料集有必要欄位比對不到（官方欄位名稱可能改版，詳見頁尾「資料診斷」）：{% for x in bad %}<code>{{ x.dataset }}</code>→{{ x.missing_required | join("、") }}　{% endfor %}{% endif %}
+    {% if skipped_filters %}<br>• 因資料不足，下列條件已自動略過：{{ skipped_filters | join("；") }}{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>1. 篩選漏斗</h2>
+    <div class="funnel">
+      {% set top = funnel[0].remaining if funnel and funnel[0].remaining else 1 %}
+      {% for s in funnel %}
+      <div class="funnel-step">
+        <div class="funnel-bar"><div class="fill" style="width: {{ (s.remaining / top * 100) | round(1) }}%"></div>
+          <span>{{ loop.index0 }}. {{ s.label }}</span>{% if s.note %}<small>{{ s.note }}</small>{% endif %}</div>
+        <div class="funnel-n">{{ s.remaining }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="footnote">
+      通過全部條件後，依「估值分數」排序列出前 {{ cfg.max_candidates }} 名。估值分數＝本益比（權重 {{ cfg.weights.pe }}）、股價淨值比（{{ cfg.weights.pb }}）、殖利率（{{ cfg.weights.yield }}）
+      在「同產業」內的便宜百分位加權平均（同產業少於 {{ cfg.industry_min_peers }} 檔時改與全市場比較）；100 分＝該指標在比較群組中最便宜。
+      同業百分位的母體是「通過流動性與獲利條件」的 {{ pool_size }} 檔。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 候選清單（{{ candidates | length }} 檔）</h2>
+    {% if deep.enabled %}
+    <div class="footnote" style="margin-top:0;margin-bottom:12px;">
+      深入檢核（階段二）已對前 {{ cfg.deep_dive.top_n }} 名與自選股執行：
+      ① 本益比自身歷史位階 ≤ {{ cfg.deep_dive.own_history_max_percentile | round(0) | int }}%（越低＝相對自己越便宜）、
+      ② 最新年度 ROCE 高於資金成本（隱含借款利率；算不出來時對照 {{ cfg.deep_dive.fallback_hurdle_roce_pct }}% 保底門檻）、
+      ③ 近4季 EPS 合計 > 0。「—」代表資料不足，不算通過也不算失敗。
+      {% if deep.note %}<br><span style="color:var(--critical)">{{ deep.note }}</span>{% endif %}
+    </div>
+    {% elif deep.note %}
+    <div class="unavailable">{{ deep.note }}</div>
+    {% endif %}
+
+    {% if candidates %}
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="搜尋代號／名稱／產業" />
+      <label><input type="checkbox" id="onlyWatch" /> 只看自選股</label>
+      <label><input type="checkbox" id="onlyPass" /> 只看深入檢核「全部通過」</label>
+      <span>點欄位標題可排序</span>
+    </div>
+    <div class="table-scroll">
+    <table class="st" id="cand">
+      <thead><tr>
+        <th class="l" data-type="text">股票／產業</th>
+        <th data-type="num">收盤</th><th data-type="num">本益比</th><th data-type="num">淨值比</th><th data-type="num">殖利率%</th>
+        <th data-type="num">月營收年增%</th><th data-type="num">市值(億)</th><th data-type="num">估值分數</th>
+        <th data-type="num">便宜訊號</th><th data-type="num">自身PE位階%</th><th data-type="num">ROCE%</th>
+        <th data-type="num">近4季EPS</th><th class="l" data-type="text">深入檢核</th>
+      </tr></thead>
+      <tbody>
+      {% for r in candidates %}
+      <tr class="{{ 'watch' if r.is_watch else '' }}" data-watch="{{ 1 if r.is_watch else 0 }}" data-pass="{{ 1 if r.verdict == '全部通過' else 0 }}">
+        <td class="l stock" data-v="{{ r.code }}"><b>{{ r.code }}</b> {{ r.name }} <span class="pill gray">{{ r.market or '' }}</span> <span class="footnote" style="display:inline;margin:0;max-width:none">{{ r.industry or '' }}</span>{% if r.is_watch %} <span class="pill blue">自選</span>{% endif %}
+          {% if r.all_flags %}<div class="flags">{% for f in r.all_flags %}<div>{{ f }}</div>{% endfor %}</div>{% endif %}</td>
+        <td data-v="{{ r.close if r.close is not none else '' }}">{{ "%.2f"|format(r.close) if r.close is not none else "—" }}</td>
+        <td data-v="{{ r.pe if r.pe is not none else '' }}">{{ "%.1f"|format(r.pe) if r.pe is not none else "—" }}</td>
+        <td data-v="{{ r.pb if r.pb is not none else '' }}">{{ "%.2f"|format(r.pb) if r.pb is not none else "—" }}</td>
+        <td data-v="{{ r.dy if r.dy is not none else '' }}">{{ "%.2f"|format(r.dy) if r.dy is not none else "—" }}</td>
+        <td data-v="{{ r.yoy if r.yoy is not none else '' }}">{% if r.yoy is not none %}<span class="{{ 'ok' if r.yoy >= 0 else 'no' }}">{{ "%+.1f"|format(r.yoy) }}</span>{% else %}—{% endif %}</td>
+        <td data-v="{{ r.market_cap_yi if r.market_cap_yi is not none else '' }}">{{ "%.0f"|format(r.market_cap_yi) if r.market_cap_yi is not none else "—" }}</td>
+        <td data-v="{{ r.value_score if r.value_score is not none else '' }}">{{ "%.1f"|format(r.value_score) if r.value_score is not none else "—" }}
+          {% if r.value_score is not none %}<span class="score-bar"><i style="width: {{ r.value_score }}%"></i></span>{% endif %}
+          {% if r.compare_basis %}<div class="footnote" style="margin:2px 0 0">{{ r.compare_basis }}</div>{% endif %}</td>
+        <td data-v="{{ r.cheap_signals if r.cheap_signals is not none else '' }}" class="chk">
+          {{ r.cheap_signals if r.cheap_signals is not none else '—' }}/3
+          <div class="footnote" style="margin:2px 0 0">PE{{ "✓" if r.sig_pe else "✗" }} PB{{ "✓" if r.sig_pb else "✗" }} 息{{ "✓" if r.sig_dy else "✗" }}</div></td>
+        <td data-v="{{ r.own_pe_pct if r.own_pe_pct is not none else '' }}">
+          {% if r.own_pe_pct is not none %}<span class="{{ 'ok' if r.chk_history else 'no' }}">{{ "%.0f"|format(r.own_pe_pct) }}</span>
+            <div class="footnote" style="margin:2px 0 0">中位數 {{ r.own_pe_median }}</div>{% else %}<span class="na">—</span>{% endif %}</td>
+        <td data-v="{{ r.roce_latest if r.roce_latest is not none else '' }}">
+          {% if r.roce_latest is not none %}<span class="{{ 'ok' if r.chk_roce else 'no' }}">{{ "%.1f"|format(r.roce_latest) }}</span>
+            <div class="footnote" style="margin:2px 0 0;max-width:none;white-space:nowrap" title="{{ r.roce_basis }}{% if r.roce_trend %}｜近年趨勢：{{ r.roce_trend }}{% endif %}">{{ r.roce_basis_short }}</div>{% else %}<span class="na">—</span>{% endif %}</td>
+        <td data-v="{{ r.eps_ttm if r.eps_ttm is not none else '' }}">{% if r.eps_ttm is not none %}<span class="{{ 'ok' if r.chk_eps else 'no' }}">{{ "%.2f"|format(r.eps_ttm) }}</span>{% else %}<span class="na">—</span>{% endif %}</td>
+        <td class="l" data-v="{{ r.tier }}">
+          <span class="pill {{ 'green' if r.tier == 0 else ('blue' if r.tier == 1 else ('red' if r.tier == 2 else 'gray')) }}">{{ r.verdict }}</span>
+          {% if r.deep_error %}<div class="footnote" style="margin:2px 0 0">{{ r.deep_error }}</div>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="unavailable">目前沒有股票通過全部篩選條件（或資料集取得失敗，見上方提醒與頁尾資料診斷）。可在 config 的 <code>screener:</code> 區塊放寬門檻。</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>3. 自選股估值對照（{{ watchlist | length }} 檔）</h2>
+    {% if watchlist %}
+    <div class="footnote" style="margin-top:0;margin-bottom:12px;">不論有沒有通過篩選，都列出你的 watchlist 的估值數字與「沒通過的原因」，方便判斷目前這檔相對全市場是貴是便宜。</div>
+    <div class="table-scroll">
+    <table class="st" id="watch">
+      <thead><tr>
+        <th class="l" data-type="text">股票</th><th class="l" data-type="text">產業</th>
+        <th data-type="num">收盤</th><th data-type="num">本益比</th><th data-type="num">淨值比</th><th data-type="num">殖利率%</th>
+        <th data-type="num">月營收年增%</th><th data-type="num">估值分數</th><th data-type="num">自身PE位階%</th>
+        <th data-type="num">ROCE%</th><th class="l" data-type="text">初篩結果／深入檢核</th>
+      </tr></thead>
+      <tbody>
+      {% for r in watchlist %}
+      <tr>
+        <td class="l stock" data-v="{{ r.code }}"><b>{{ r.code }}</b> {{ r.name }}
+          {% if r.all_flags %}<div class="flags">{% for f in r.all_flags %}<div>{{ f }}</div>{% endfor %}</div>{% endif %}</td>
+        <td class="l stock" data-v="{{ r.industry or '' }}">{{ r.industry or '—' }}</td>
+        <td data-v="{{ r.close if r.close is not none else '' }}">{{ "%.2f"|format(r.close) if r.close is not none else "—" }}</td>
+        <td data-v="{{ r.pe if r.pe is not none else '' }}">{{ "%.1f"|format(r.pe) if r.pe is not none else "—" }}</td>
+        <td data-v="{{ r.pb if r.pb is not none else '' }}">{{ "%.2f"|format(r.pb) if r.pb is not none else "—" }}</td>
+        <td data-v="{{ r.dy if r.dy is not none else '' }}">{{ "%.2f"|format(r.dy) if r.dy is not none else "—" }}</td>
+        <td data-v="{{ r.yoy if r.yoy is not none else '' }}">{% if r.yoy is not none %}<span class="{{ 'ok' if r.yoy >= 0 else 'no' }}">{{ "%+.1f"|format(r.yoy) }}</span>{% else %}—{% endif %}</td>
+        <td data-v="{{ r.value_score if r.value_score is not none else '' }}">{{ "%.1f"|format(r.value_score) if r.value_score is not none else "—" }}</td>
+        <td data-v="{{ r.own_pe_pct if r.own_pe_pct is not none else '' }}">{% if r.own_pe_pct is not none %}<span class="{{ 'ok' if r.chk_history else 'no' }}">{{ "%.0f"|format(r.own_pe_pct) }}</span>{% else %}<span class="na">—</span>{% endif %}</td>
+        <td data-v="{{ r.roce_latest if r.roce_latest is not none else '' }}">{% if r.roce_latest is not none %}<span class="{{ 'ok' if r.chk_roce else 'no' }}">{{ "%.1f"|format(r.roce_latest) }}</span>{% else %}<span class="na">—</span>{% endif %}</td>
+        <td class="l" data-v="{{ r.tier }}">
+          {% if r.in_shortlist %}<span class="pill green">通過初篩</span>{% else %}<span class="pill gray">未通過初篩</span>{% endif %}
+          <span class="pill {{ 'green' if r.tier == 0 else ('blue' if r.tier == 1 else ('red' if r.tier == 2 else 'gray')) }}">{% if r.deep_done %}深入：{% endif %}{{ r.verdict }}</span>
+          {% if r.stage1_fail and not r.in_shortlist %}<div class="fail">{{ r.stage1_fail | join("；") }}</div>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="footnote">config 的 watchlist 是空的。</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>4. 方法說明與限制</h2>
+    <div class="footnote" style="margin-top:0">
+      • <b>資料來源</b>：階段一用證交所 OpenAPI（上市）與櫃買中心 OpenAPI（上櫃）的每日個股本益比／淨值比／殖利率、收盤行情、每月營收、公司基本資料；階段二用 FinMind（本益比歷史、損益表、資產負債表）。<br>
+      • <b>獲利為正</b>：初篩用「本益比有值且 > 0」代理 EPS > 0（官方資料在虧損時本益比為空）；階段二再用近4季 EPS 合計複核。<br>
+      • <b>流動性</b>：只有「最近一個交易日」的成交值，單日值容易受特殊事件影響，僅作粗篩，不等於長期均量。<br>
+      • <b>同業比較</b>：產業別取自公司基本資料；金融保險業的 PB／ROCE 與一般產業判讀方式不同，已加旗標。<br>
+      • <b>ROCE 對照的「資金成本」</b>只是用隱含借款利率（利息費用÷有息負債）近似，不是完整的加權平均資金成本 WACC，與個股儀表板卡片6的算法完全相同。<br>
+      • <b>價值陷阱</b>：便宜 ≠ 會漲。低本益比可能反映景氣高峰獲利、營收即將轉弱或產業結構性衰退；本頁的旗標只是提示，無法取代閱讀財報與產業研究。<br>
+      • 當月營收年增率受基期與季節性影響大，單月數字僅作「營收沒有明顯衰退」的粗篩。
+    </div>
+    <details>
+      <summary>資料診斷（欄位比對結果，官方改版或抓不到資料時用來除錯）</summary>
+      <table class="diag-table">
+        <tr><th>資料集</th><th>來源狀態</th><th>筆數</th><th>未比對到的欄位</th><th>原始欄位名稱（前30個）</th></tr>
+        {% for x in diagnostics %}
+        <tr>
+          <td><code>{{ x.dataset }}</code></td>
+          <td>{{ x.source }}{% if x.stale %}（舊快取）{% endif %}{% if x.error %}<br><span style="color:var(--critical)">{{ x.error }}</span>{% endif %}</td>
+          <td>{{ x.rows }}</td>
+          <td>{{ x.unmatched | join("、") or "—" }}</td>
+          <td>{{ x.sample_keys | join("、") }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+  </div>
+
+</div>
+<script>
+(function(){
+  function cellVal(td, type){
+    var v = td.getAttribute('data-v');
+    if(v === null) v = td.textContent.trim();
+    if(type === 'num'){ var n = parseFloat(v); return isNaN(n) ? null : n; }
+    return v;
+  }
+  document.querySelectorAll('table.st').forEach(function(tbl){
+    var ths = tbl.querySelectorAll('thead th');
+    ths.forEach(function(th, idx){
+      th.addEventListener('click', function(){
+        var asc = !th.classList.contains('sorted-asc');
+        ths.forEach(function(o){ o.classList.remove('sorted-asc','sorted-desc'); });
+        th.classList.add(asc ? 'sorted-asc' : 'sorted-desc');
+        var type = th.getAttribute('data-type');
+        var body = tbl.tBodies[0];
+        var rows = Array.prototype.slice.call(body.rows);
+        rows.sort(function(a, b){
+          var x = cellVal(a.cells[idx], type), y = cellVal(b.cells[idx], type);
+          if(x === null && y === null) return 0;
+          if(x === null) return 1;   // 空值永遠排最後
+          if(y === null) return -1;
+          if(type === 'num') return asc ? x - y : y - x;
+          return asc ? String(x).localeCompare(String(y), 'zh-Hant') : String(y).localeCompare(String(x), 'zh-Hant');
+        });
+        rows.forEach(function(r){ body.appendChild(r); });
+      });
+    });
+  });
+  var q = document.getElementById('q'), w = document.getElementById('onlyWatch'), p = document.getElementById('onlyPass');
+  function applyFilter(){
+    var t = document.getElementById('cand'); if(!t) return;
+    var s = (q.value || '').trim().toLowerCase();
+    Array.prototype.forEach.call(t.tBodies[0].rows, function(r){
+      var show = true;
+      if(s && r.textContent.toLowerCase().indexOf(s) < 0) show = false;
+      if(w.checked && r.getAttribute('data-watch') !== '1') show = false;
+      if(p.checked && r.getAttribute('data-pass') !== '1') show = false;
+      r.style.display = show ? '' : 'none';
+    });
+  }
+  if(q){ q.addEventListener('input', applyFilter); w.addEventListener('change', applyFilter); p.addEventListener('change', applyFilter); }
+})();
+</script>
+</body>
+</html>
