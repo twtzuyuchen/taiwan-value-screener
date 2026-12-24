@@ -1,6 +1,6 @@
 # 台股低估值篩選器
 
-每個交易日收盤後自動執行的**規則式低估值篩選**，結果發佈成 GitHub Pages 網頁（並附 CSV 下載）。
+觸發式自動執行的**規則式低估值篩選**（平日 15:10 輕量檢查，大盤急跌或每月保底才跑全量），結果發佈成 GitHub Pages 網頁（並附 CSV 下載）。
 這是「縮小研究範圍」的工具，不是買賣建議，也不是目標價；便宜有時是有原因的，請看每檔的風險旗標。
 
 ## 運作方式（兩階段）
@@ -25,8 +25,17 @@
 1. 建立新 repo（建議名稱 `taiwan-value-screener`），把這個資料夾的內容全部放進去。
 2. **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
 3. **Settings → Secrets and variables → Actions → New repository secret**：名稱 `FINMIND_TOKEN`，值填你的 FinMind token（沒填也能跑，只是額度較低）。
-4. **Actions → 每日收盤後更新低估值篩選 → Run workflow** 手動跑第一次。之後平日台灣時間 19:30 自動執行。
+4. **Actions → 觸發式更新低估值篩選 → Run workflow** 手動跑第一次。之後平日台灣時間 15:10 自動檢查觸發條件（見下），符合才跑全量；手動觸發永遠跑全量。
 5. 網址：`https://<你的帳號>.github.io/<repo 名稱>/`
+
+## 觸發式排程
+
+平日台灣時間 15:10 只跑輕量檢查（抓加權指數，Yahoo ^TWII 優先、證交所 FMTQIK fallback，不耗 FinMind 額度），符合任一條件才跑全量篩選＋驗證＋部署：
+
+- **崩盤觸發**：加權指數收盤較 5 個交易日前跌幅 ≥8%，且距上次崩盤觸發已超過 10 個交易日冷卻（避免跌勢中天天全量）。
+- **每月保底**：距上次成功執行 ≥30 天（含首次無紀錄），避免資料舊到沒參考價值、也驗證程式還活著。
+
+狀態（上次執行日、上次崩盤觸發日）存在 `trigger_state.json`，全量成功部署後由 workflow commit 更新——篩選結果本身仍只走 Pages artifact，狀態檔是唯一新增的 commit。指數兩源都抓不到時，保底到期仍跑，否則跳過並在 log 警告。注意 15:10 證交所估值資料可能尚未更新至當日，頁面「估值資料日期」為準；平常（未觸發）頁面會停在上次執行結果。
 
 ## 調整
 
@@ -43,6 +52,7 @@ python scripts/value_screener.py --no-deep              # 只做階段一
 python scripts/value_screener.py --max-pe 12 --min-yield 5 --top 30
 python tests/test_value_screener.py                     # 單元測試
 python tests/test_validate_output.py                    # 部署前產出驗證的測試
+python tests/test_check_trigger.py                      # 觸發檢查的測試
 ```
 
 ## 檔案結構
@@ -53,11 +63,14 @@ python tests/test_validate_output.py                    # 部署前產出驗證�
 | `scripts/capital_returns.py` | ROCE 與隱含借款利率計算（取自台股波段儀表板專案） |
 | `scripts/finmind_client.py` | 精簡 FinMind 客戶端（本益比、損益表、資產負債表） |
 | `scripts/validate_output.py` | 部署前產出驗證：資料日期、全市場檔數、降級提醒、CSV 一致性，異常時擋下部署 |
+| `scripts/check_trigger.py` | 觸發式排程檢查：大盤 5 交易日跌 ≥8%（冷卻 10 交易日）或 30 天保底才跑全量 |
+| `trigger_state.json` | 觸發狀態（上次執行日、上次崩盤觸發日），部署成功後由 workflow 更新 |
 | `templates/value_screen_template.html` | 頁面樣板 |
 | `config/config.yaml` | 設定檔 |
-| `.github/workflows/daily_screen.yml` | 每日排程與 Pages 發佈 |
+| `.github/workflows/daily_screen.yml` | 平日 15:10 觸發檢查、全量篩選與 Pages 發佈 |
 | `tests/test_value_screener.py` | 單元測試（合成資料；含與獨立實作的評分比對） |
 | `tests/test_validate_output.py` | 產出驗證的單元測試（合成 HTML／CSV） |
+| `tests/test_check_trigger.py` | 觸發檢查的單元測試（合成指數序列、網路 mock） |
 
 ## 資料與限制
 
