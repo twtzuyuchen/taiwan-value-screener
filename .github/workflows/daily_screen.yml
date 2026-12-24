@@ -5,22 +5,22 @@ on:
     # 台灣時間每個交易日 19:30（UTC 11:30）
     - cron: "30 11 * * 1-5"
   workflow_dispatch: {}
+  # PR 只跑單元測試（見下方 test job），不跑 screener、不部署
+  pull_request:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
+  # 部署共用 pages 群組避免互相覆蓋；PR 的 CI 用自己的群組，不擋排程部署
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
-  screen:
+  test:
+    name: 單元測試
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,6 +29,44 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: |
+          python tests/test_value_screener.py
+          python tests/test_validate_output.py
+
+  screen:
+    name: 執行篩選並部署
+    # 測試通過才跑；PR 觸發時不執行（不耗 FinMind 額度、不部署）
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      # 讓產出時間與驗證腳本的「今天」都以台北時間為準
+      TZ: Asia/Taipei
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
         run: pip install -r requirements.txt
@@ -40,6 +78,13 @@ jobs:
           python scripts/value_screener.py \
             --config config/config.yaml \
             --output-dir docs --output-name index.html
+
+      # 產出異常（部分資料抓取失敗、資料過舊、空結果源自抓取失敗等）時
+      # 在此紅燈並停止，不部署降級結果，保留上一次成功的頁面
+      - name: Validate output before deploy
+        run: |
+          python scripts/validate_output.py \
+            --html docs/index.html --csv docs/value_screen.csv
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

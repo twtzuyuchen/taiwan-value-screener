@@ -42,6 +42,7 @@ python scripts/value_screener.py --demo                 # 不連網的示範資�
 python scripts/value_screener.py --no-deep              # 只做階段一
 python scripts/value_screener.py --max-pe 12 --min-yield 5 --top 30
 python tests/test_value_screener.py                     # 單元測試
+python tests/test_validate_output.py                    # 部署前產出驗證的測試
 ```
 
 ## 檔案結構
@@ -51,15 +52,18 @@ python tests/test_value_screener.py                     # 單元測試
 | `scripts/value_screener.py` | 主程式：抓資料、欄位容錯比對、篩選評分、深入檢核、輸出 HTML／CSV |
 | `scripts/capital_returns.py` | ROCE 與隱含借款利率計算（取自台股波段儀表板專案） |
 | `scripts/finmind_client.py` | 精簡 FinMind 客戶端（本益比、損益表、資產負債表） |
+| `scripts/validate_output.py` | 部署前產出驗證：資料日期、全市場檔數、降級提醒、CSV 一致性，異常時擋下部署 |
 | `templates/value_screen_template.html` | 頁面樣板 |
 | `config/config.yaml` | 設定檔 |
 | `.github/workflows/daily_screen.yml` | 每日排程與 Pages 發佈 |
 | `tests/test_value_screener.py` | 單元測試（合成資料；含與獨立實作的評分比對） |
+| `tests/test_validate_output.py` | 產出驗證的單元測試（合成 HTML／CSV） |
 
 ## 資料與限制
 
 - 官方 OpenAPI 的欄位名稱或網址可能改版。程式用「候選名稱＋關鍵字」容錯比對；仍比對不到時頁面頂端會出現黃色提醒，頁尾「資料診斷」列出各資料集的筆數與未比對到的欄位。網址可在 `screener.endpoints` 覆蓋，不必改程式碼。
 - 若全市場估值資料一檔都抓不到，程式會**失敗結束、不輸出頁面**，因此排程不會用空白頁蓋掉上一次成功的結果（想強制輸出診斷頁可加 `--allow-empty`）。
+- 排程部署前會先跑單元測試，再用 `scripts/validate_output.py` 驗證產出（資料日期是否為最近交易日、全市場檔數是否合理、頁面有無資料降級提醒、CSV 是否一致）；驗證不過就紅燈停止、不部署，保留上一次成功的頁面。候選 0 檔但資料抓取正常時視為「真的沒有股票通過」，照常部署。PR 只跑單元測試，不跑篩選、不部署。
 - 流動性只用最近一個交易日的成交值，單日值容易受特殊事件影響，僅作粗篩。
 - 當月營收年增率受基期與季節性影響大，僅作「沒有明顯衰退」的粗篩。
 - 資料來自公開資料與 FinMind，可能有延遲或錯漏；請自行查證財報後再做決定。
