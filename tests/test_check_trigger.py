@@ -116,6 +116,85 @@ s = ct.fetch_twse(get_json=fake_twse, today=TODAY)
 check("twse parse roc year + commas",
       s[-1] == (dt.date(2026, 12, 24), 27500.25), s)
 
+# --- VIX 恐慌觸發 ---
+VIX_DAY = dt.date(2026, 12, 23)  # 最近一個已收盤美股交易日
+
+# VIX >= 40 單獨觸發（台股只跌 1%）
+r = ct.decide(series([100, 100, 100, 100, 100, 99]), RECENT, TODAY,
+              vix=(VIX_DAY, 40.0))
+check("VIX 40 alone triggers vix_panic",
+      r["should_run"] and r["reason"] == "vix_panic", r)
+
+# VIX 30 + 台股 5 日恰 -5% 觸發
+r = ct.decide(series([100, 99, 98, 97, 96, 95]), RECENT, TODAY,
+              vix=(VIX_DAY, 30.0))
+check("VIX 30 + TWII -5% triggers vix_panic",
+      r["should_run"] and r["reason"] == "vix_panic", r)
+
+# VIX 30 但台股只跌 4.9%：不觸發（30 單獨出現太頻繁）
+r = ct.decide(series([100, 99, 98, 97, 96, 95.1]), RECENT, TODAY,
+              vix=(VIX_DAY, 30.0))
+check("VIX 30 + TWII -4.9% does not trigger", not r["should_run"], r)
+
+# VIX 29.9 + 台股 -6%：未達 VIX 門檻、也未達崩盤門檻，不觸發
+r = ct.decide(series([100, 99, 98, 96, 95, 94]), RECENT, TODAY,
+              vix=(VIX_DAY, 29.9))
+check("VIX 29.9 + TWII -6% does not trigger", not r["should_run"], r)
+
+# VIX 14 不是賣出/觸發訊號：市場平穩時不跑
+r = ct.decide(series([100, 100, 100, 100, 100, 100]), RECENT, TODAY,
+              vix=(VIX_DAY, 14.0))
+check("VIX 14 does not trigger anything", not r["should_run"], r)
+
+# VIX 資料過期（>7 天）忽略
+r = ct.decide(series([100, 100, 100, 100, 100, 99]), RECENT, TODAY,
+              vix=(dt.date(2026, 12, 10), 45.0))
+check("stale VIX ignored", not r["should_run"], r)
+
+# VIX 抓不到（None）不影響原規則：-8% 照樣崩盤觸發
+r = ct.decide(series([100, 99, 98, 96, 94, 92]), RECENT, TODAY, vix=None)
+check("no VIX data, crash still triggers",
+      r["should_run"] and r["reason"] == "crash", r)
+
+# 崩盤與 VIX 同時成立：reason 以 crash 為準
+r = ct.decide(series([100, 99, 98, 96, 94, 92]), RECENT, TODAY,
+              vix=(VIX_DAY, 45.0))
+check("crash takes precedence over vix_panic", r["reason"] == "crash", r)
+
+# VIX 恐慌與崩盤共用冷卻：冷卻內不重觸發
+state = {"last_run_date": days[-6].isoformat(),
+         "last_crash_trigger_date": days[-6].isoformat()}
+r = ct.decide(list(zip(days, [100] * 15 + [99])), state, TODAY,
+              vix=(VIX_DAY, 45.0))
+check("vix_panic within shared cooldown does not retrigger",
+      not r["should_run"] and r["reason"] == "crash_cooldown", r)
+
+# vix_panic 執行後更新冷卻狀態
+with tempfile.TemporaryDirectory() as tmp:
+    p = pathlib.Path(tmp) / "trigger_state.json"
+    p.write_text(json.dumps({"last_run_date": "2026-12-20",
+                             "last_crash_trigger_date": None}))
+    ct.record(p, "vix_panic", TODAY)
+    s2 = json.loads(p.read_text())
+    check("vix_panic record updates cooldown date",
+          s2["last_crash_trigger_date"] == "2026-12-24"
+          and s2["last_reason"] == "vix_panic", s2)
+
+# CBOE VIX CSV 解析
+s3 = ct.parse_cboe_vix_csv(
+    "DATE,OPEN,HIGH,LOW,CLOSE\n12/22/2026,15.0,16.0,14.5,15.68\n"
+    "12/23/2026,15.68,15.69,14.69,14.83\n")
+check("cboe vix csv parse", s3[-1] == (dt.date(2026, 12, 23), 14.83), s3)
+
+# fetch_vix：Yahoo 失敗 fallback CBOE；兩源失敗回 None
+def boom(url):
+    raise OSError("blocked")
+v = ct.fetch_vix(get_json=boom,
+                 get_text=lambda url: "DATE,OPEN,HIGH,LOW,CLOSE\n"
+                                      "12/23/2026,1,1,1,31.5\n")
+check("fetch_vix falls back to cboe", v == (dt.date(2026, 12, 23), 31.5), v)
+check("fetch_vix both fail -> None", ct.fetch_vix(get_json=boom, get_text=boom) is None)
+
 # 手動觸發永遠跑
 rc = ct.main(["--event", "workflow_dispatch", "--state", "/nonexistent/x.json"])
 check("manual dispatch always runs", rc == 0, rc)

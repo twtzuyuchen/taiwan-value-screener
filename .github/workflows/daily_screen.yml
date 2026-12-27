@@ -2,8 +2,9 @@ name: 觸發式更新低估值篩選
 
 on:
   schedule:
-    # 台灣時間平日 15:10（UTC 07:10）輕量檢查：加權指數 5 交易日跌 >=8%
-    # （冷卻 10 交易日）或距上次成功執行 >=30 天保底，才跑全量篩選
+    # 台灣時間平日 15:10（UTC 07:10）輕量檢查：加權指數 5 交易日跌 >=8%、
+    # VIX 恐慌（>=40，或 >=30 且加權跌 >=5%），共用冷卻 10 交易日，
+    # 或距上次成功執行 >=30 天保底，才跑全量篩選
     - cron: "10 7 * * 1-5"
   workflow_dispatch: {}
   # PR 只跑單元測試（見下方 test job），不跑 screener、不部署
@@ -60,7 +61,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      # 只抓加權指數（Yahoo ^TWII，失敗 fallback 證交所 FMTQIK），
+      # 只抓加權指數與 VIX（Yahoo 優先、證交所/CBOE fallback），
       # 不耗 FinMind 額度；workflow_dispatch 永遠跑全量
       - name: Check trigger
         id: trigger
